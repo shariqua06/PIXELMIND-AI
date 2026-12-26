@@ -12,7 +12,9 @@ import {
   Images,
   HardDrive,
   Eye,
-  ChevronDown
+  ChevronDown,
+  X,
+  Maximize2
 } from "lucide-react";
 
 import UploadZone from "../components/UploadZone";
@@ -49,122 +51,256 @@ function formatMetric(value, digits = 3) {
   return Number.isFinite(number) ? number.toFixed(digits) : "—";
 }
 
+function ImagePreviewModal({ image, onClose }) {
+  useEffect(() => {
+    if (!image) return;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+
+    document.addEventListener("keydown", handleEscape);
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+      document.body.style.overflow = "";
+    };
+  }, [image, onClose]);
+
+  if (!image) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white p-3 shadow-2xl sm:p-5"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${image.label} enlarged preview`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold tracking-widest text-[#A44D7B]">
+              IMAGE PREVIEW
+            </p>
+            <h2 className="mt-1 text-base font-bold text-[#211F32]">
+              {image.label}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close image preview"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F5F5F5] text-[#302A4B] transition hover:bg-[#EEEAF8]"
+          >
+            <X size={21} />
+          </button>
+        </div>
+
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#F0F0F0] p-2 sm:p-4">
+          <img
+            src={image.src}
+            alt={image.label}
+            className="max-h-[76vh] max-w-full object-contain"
+          />
+        </div>
+
+        <p className="pt-3 text-center text-xs text-[#777777]">
+          Click outside the preview or press Escape to close.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ResultCard({ item }) {
+  const [activePreview, setActivePreview] = useState(null);
+
   const originalPreview = item.originalPreview;
   const compressedPreview = getPreviewUrl(item.compressed_filename);
 
+  const openPreview = (src, label) => {
+    if (!src) return;
+    setActivePreview({ src, label });
+  };
+
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#E5E5E5] bg-white">
-      <div className="flex items-center justify-between gap-3 border-b border-[#E5E5E5] p-4">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-bold text-[#211F32]">
-            {item.original_filename}
-          </h3>
-          <p className="mt-1 text-xs text-[#777777]">
-            Your image is ready
-          </p>
-        </div>
-
-        <CheckCircle2 className="shrink-0 text-green-600" size={20} />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 p-4">
-        <div className="min-w-0">
-          <p className="mb-2 text-xs font-semibold text-[#777777]">
-            ORIGINAL IMAGE
-          </p>
-
-          <div className="flex h-36 items-center justify-center overflow-hidden rounded-xl bg-[#F5F5F5]">
-            <img
-              src={originalPreview}
-              alt="Original image"
-              className="h-full w-full object-contain"
-            />
+    <>
+      <div className="w-full overflow-hidden rounded-2xl border border-[#E5E5E5] bg-white shadow-sm">
+        {/* Result heading */}
+        <div className="flex items-center justify-between gap-3 border-b border-[#E5E5E5] p-4 sm:p-5">
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-bold text-[#211F32] sm:text-base">
+              {item.original_filename}
+            </h3>
+            <p className="mt-1 text-xs text-[#777777]">
+              Your image compression is complete
+            </p>
           </div>
 
-          <p className="mt-2 text-sm font-bold text-[#211F32]">
-            {formatBytes(item.original_size)}
-          </p>
+          <CheckCircle2 className="shrink-0 text-green-600" size={22} />
         </div>
 
-        <div className="min-w-0">
-          <p className="mb-2 text-xs font-semibold text-[#777777]">
-            COMPRESSED IMAGE
-          </p>
+        {/* Original and compressed image previews */}
+        <div className="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 sm:gap-6 sm:p-6">
+          {/* Original */}
+          <div className="min-w-0">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-xs font-bold tracking-wide text-[#55467D]">
+                ORIGINAL IMAGE
+              </p>
+              <span className="rounded-full bg-[#EEEAF8] px-2.5 py-1 text-[10px] font-semibold text-[#55467D]">
+                Before
+              </span>
+            </div>
 
-          <div className="flex h-36 items-center justify-center overflow-hidden rounded-xl bg-[#F5F5F5]">
-            <img
-              src={compressedPreview}
-              alt="Compressed image"
-              className="h-full w-full object-contain"
-            />
+            <button
+              type="button"
+              onClick={() => openPreview(originalPreview, "Original Image")}
+              disabled={!originalPreview}
+              aria-label="Enlarge original image"
+              className="group relative flex h-56 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] transition hover:border-[#A99AE0] sm:h-64 lg:h-72"
+            >
+              {originalPreview ? (
+                <img
+                  src={originalPreview}
+                  alt="Original image"
+                  className="h-full w-full object-contain p-2"
+                />
+              ) : (
+                <ImageIcon size={32} className="text-[#AAAAAA]" />
+              )}
+
+              <span className="absolute inset-0 flex items-center justify-center bg-[#211F32]/0 text-white opacity-0 transition group-hover:bg-[#211F32]/25 group-hover:opacity-100">
+                <span className="flex items-center gap-2 rounded-full bg-[#211F32]/80 px-4 py-2 text-xs font-semibold">
+                  <Maximize2 size={15} />
+                  Click to enlarge
+                </span>
+              </span>
+            </button>
+
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <span className="text-xs text-[#777777]">Original size</span>
+              <p className="text-sm font-bold text-[#211F32]">
+                {formatBytes(item.original_size)}
+              </p>
+            </div>
           </div>
 
-          <p className="mt-2 text-sm font-bold text-[#211F32]">
-            {formatBytes(item.compressed_size)}
-          </p>
+          {/* Compressed */}
+          <div className="min-w-0">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-xs font-bold tracking-wide text-[#55467D]">
+                COMPRESSED IMAGE
+              </p>
+              <span className="rounded-full bg-[#FCECF4] px-2.5 py-1 text-[10px] font-semibold text-[#A44D7B]">
+                After
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openPreview(compressedPreview, "Compressed Image")}
+              aria-label="Enlarge compressed image"
+              className="group relative flex h-56 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] transition hover:border-[#D77BAA] sm:h-64 lg:h-72"
+            >
+              <img
+                src={compressedPreview}
+                alt="Compressed image"
+                className="h-full w-full object-contain p-2"
+              />
+
+              <span className="absolute inset-0 flex items-center justify-center bg-[#211F32]/0 text-white opacity-0 transition group-hover:bg-[#211F32]/25 group-hover:opacity-100">
+                <span className="flex items-center gap-2 rounded-full bg-[#211F32]/80 px-4 py-2 text-xs font-semibold">
+                  <Maximize2 size={15} />
+                  Click to enlarge
+                </span>
+              </span>
+            </button>
+
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <span className="text-xs text-[#777777]">Compressed size</span>
+              <p className="text-sm font-bold text-[#302A4B]">
+                {formatBytes(item.compressed_size)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Visual similarity */}
+        <div className="mx-4 mb-5 flex items-center gap-3 rounded-xl bg-[#F5F3FA] p-4 sm:mx-6">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#55467D]">
+            <Eye size={21} />
+          </div>
+
+          <div className="min-w-0">
+            <p className="text-xs text-[#777777]">
+              Visual similarity
+            </p>
+            <p className="mt-1 text-sm font-bold text-[#302A4B]">
+              {visualQuality(item.ssim)}
+            </p>
+          </div>
+        </div>
+
+        {/* Technical details */}
+        <details className="mx-4 mb-5 overflow-hidden rounded-xl border border-[#E5E5E5] sm:mx-6">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-xs font-semibold text-[#55467D]">
+            <span className="flex items-center gap-2">
+              <ChevronDown size={16} />
+              Technical details
+            </span>
+            <span className="text-[#777777]">Optional</span>
+          </summary>
+
+          <div className="grid grid-cols-2 gap-3 border-t border-[#E5E5E5] bg-[#FAFAFA] p-4 sm:grid-cols-4">
+            <TechnicalMetric
+              label="SSIM"
+              value={formatMetric(item.ssim, 4)}
+              explanation="Measures structural similarity. Closer to 1 means more similar."
+            />
+
+            <TechnicalMetric
+              label="PSNR"
+              value={formatMetric(item.psnr, 2)}
+              explanation="Measures image reconstruction quality. Higher is generally better."
+            />
+
+            <TechnicalMetric
+              label="Quality setting"
+              value={item.quality ?? "—"}
+            />
+
+            <TechnicalMetric
+              label="Compression format"
+              value={item.output_format || "—"}
+            />
+          </div>
+        </details>
+
+        {/* Download */}
+        <div className="border-t border-[#E5E5E5] p-4 sm:px-6 sm:py-5">
+          <button
+            onClick={() => downloadImage(item.compressed_filename)}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#302A4B] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[#453C68]"
+          >
+            <Download size={17} />
+            Download compressed image
+          </button>
         </div>
       </div>
 
-      <div className="mx-4 mb-4 flex items-center gap-3 rounded-xl bg-[#F5F3FA] p-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#55467D]">
-          <Eye size={20} />
-        </div>
-
-        <div className="min-w-0">
-          <p className="text-xs text-[#777777]">
-            Visual similarity
-          </p>
-          <p className="mt-1 text-sm font-bold text-[#302A4B]">
-            {visualQuality(item.ssim)}
-          </p>
-        </div>
-      </div>
-
-      <details className="mx-4 mb-4 overflow-hidden rounded-xl border border-[#E5E5E5]">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 text-xs font-semibold text-[#55467D]">
-          <span className="flex items-center gap-2">
-            <ChevronDown size={16} />
-            Technical details
-          </span>
-          <span className="text-[#777777]">Optional</span>
-        </summary>
-
-        <div className="grid grid-cols-2 gap-3 border-t border-[#E5E5E5] bg-[#FAFAFA] p-3">
-          <TechnicalMetric
-            label="SSIM"
-            value={formatMetric(item.ssim, 4)}
-            explanation="Measures structural similarity. Closer to 1 means more similar."
-          />
-
-          <TechnicalMetric
-            label="PSNR"
-            value={formatMetric(item.psnr, 2)}
-            explanation="Measures image reconstruction quality. Higher is generally better."
-          />
-
-          <TechnicalMetric
-            label="Quality setting"
-            value={item.quality ?? "—"}
-          />
-
-          <TechnicalMetric
-            label="Compression format"
-            value={item.output_format || "—"}
-          />
-        </div>
-      </details>
-
-      <div className="border-t border-[#E5E5E5] p-4">
-        <button
-          onClick={() => downloadImage(item.compressed_filename)}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#302A4B] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#453C68]"
-        >
-          <Download size={17} />
-          Download compressed image
-        </button>
-      </div>
-    </div>
+      <ImagePreviewModal
+        image={activePreview}
+        onClose={() => setActivePreview(null)}
+      />
+    </>
   );
 }
 
@@ -172,7 +308,7 @@ function TechnicalMetric({ label, value, explanation }) {
   return (
     <div className="rounded-lg bg-white p-3">
       <p className="text-[11px] text-[#777777]">{label}</p>
-      <p className="mt-1 text-sm font-bold text-[#302A4B]">
+      <p className="mt-1 break-words text-sm font-bold text-[#302A4B]">
         {value}
       </p>
       {explanation && (
@@ -492,7 +628,7 @@ export default function Compressor() {
       )}
 
       {results.length > 0 && (
-        <section className="space-y-5">
+        <section className="w-full min-w-0 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold tracking-widest text-[#A44D7B]">
@@ -529,7 +665,8 @@ export default function Compressor() {
             />
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-2">
+          {/* Each result now occupies the full available width */}
+          <div className="grid w-full grid-cols-1 gap-5">
             {results.map((item, index) => (
               <ResultCard
                 key={item.history_id || item.compressed_filename || index}
