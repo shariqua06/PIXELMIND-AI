@@ -2,12 +2,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import settings
 from app.database.connection import init_db
-
-from app.api.upload import router as upload_router
-from app.api.compress import router as compress_router
+from app.api import upload, compress
 
 
 @asynccontextmanager
@@ -17,28 +15,51 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.APP_NAME,
+    title="PIXELMIND AI",
     description="AI-Based Intelligent Image Compression System",
-    version=settings.APP_VERSION,
+    version="1.0.0",
     lifespan=lifespan
 )
 
-app.include_router(upload_router)
-app.include_router(compress_router)
+# Allow the deployed Vercel frontend to communicate with Render
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://pixelmind-ai-psi.vercel.app"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# API routes
+app.include_router(
+    upload.router,
+    prefix="/api/v1/images",
+    tags=["Image Upload"]
+)
+
+app.include_router(
+    compress.router,
+    prefix="/api/v1/images",
+    tags=["Image Compression"]
+)
 
 
 @app.get("/")
-def home():
+def root():
     return {
         "application": "PIXELMIND AI",
-        "status": "running"
+        "message": "Intelligent Image Compression System is running",
+        "version": "1.0.0"
     }
 
 
 @app.get("/health")
-def health_check():
+def health():
     return {
         "status": "healthy",
-        "application": settings.APP_NAME,
+        "application": "PIXELMIND AI",
         "database": "connected"
     }
