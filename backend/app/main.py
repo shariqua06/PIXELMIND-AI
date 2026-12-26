@@ -21,7 +21,8 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Allow the deployed Vercel frontend to communicate with Render
+
+# CORS configuration for deployed Vercel frontend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -33,18 +34,11 @@ app.add_middleware(
 )
 
 
-# API routes
-app.include_router(
-    upload.router,
-    prefix="/api/v1/images",
-    tags=["Image Upload"]
-)
+# Register routers WITHOUT adding another prefix
+# Each router already has its own /api/v1/images prefix
 
-app.include_router(
-    compress.router,
-    prefix="/api/v1/images",
-    tags=["Image Compression"]
-)
+app.include_router(upload.router)
+app.include_router(compress.router)
 
 
 @app.get("/")
