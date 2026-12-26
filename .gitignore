@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Image storage
+backend/storage/uploads/*
+backend/storage/compressed/*
+
+# Cache
+.pytest_cache/
+.mypy_cache/

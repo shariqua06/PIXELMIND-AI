@@ -1,0 +1,14 @@
+{
+    "model_name": "PIXELMIND Compression CNN",
+    "model_type": "Convolutional Neural Network",
+    "input_shape": [
+        128,
+        128,
+        3
+    ],
+    "output": "Compression quality from 0 to 1",
+    "training_images": 10,
+    "validation_enabled": false,
+    "training_status": "experimental",
+    "dataset_path": "C:\\Users\\shari\\PIXELMIND-AI\\backend\\ml\\dataset\\training_data\\compression_dataset.npz"
+}
