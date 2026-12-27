@@ -1,11 +1,12 @@
 
+import gc
 import io
 import time
 import uuid
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageStat
 from skimage.metrics import peak_signal_noise_ratio
 from skimage.metrics import structural_similarity
 
@@ -24,11 +25,13 @@ COMPRESSED_DIR.mkdir(parents=True, exist_ok=True)
 
 SSIM_TARGET = 0.94
 
-QUALITY_CANDIDATES = [40, 50, 60, 70, 80, 90, 95]
+# Fewer candidates reduce CPU time and temporary memory.
+QUALITY_CANDIDATES = [50, 65, 80, 90, 95]
 
 SUPPORTED_FORMATS = {"JPEG", "WEBP", "PNG"}
 
-MAX_METRIC_DIMENSION = 2048
+# Metric calculation uses a small working copy.
+MAX_METRIC_DIMENSION = 512
 
 
 # --------------------------------------------------
@@ -36,7 +39,6 @@ MAX_METRIC_DIMENSION = 2048
 # --------------------------------------------------
 
 def encode_image(image, quality, output_format):
-    """Encode an image using the selected format and quality."""
 
     buffer = io.BytesIO()
 
@@ -49,7 +51,7 @@ def encode_image(image, quality, output_format):
             buffer,
             format="WEBP",
             quality=quality,
-            method=6
+            method=4
         )
 
     elif output_format == "JPEG":
@@ -58,13 +60,11 @@ def encode_image(image, quality, output_format):
             buffer,
             format="JPEG",
             quality=quality,
-            optimize=True
+            optimize=False
         )
 
     elif output_format == "PNG":
 
-        # PNG is lossless. Quality does not control visual
-        # quality; it controls compression effort here.
         compress_level = max(
             0,
             min(9, round((100 - quality) * 9 / 100))
@@ -73,7 +73,7 @@ def encode_image(image, quality, output_format):
         image.save(
             buffer,
             format="PNG",
-            optimize=True,
+            optimize=False,
             compress_level=compress_level
         )
 
@@ -84,23 +84,22 @@ def encode_image(image, quality, output_format):
 
 
 # --------------------------------------------------
-# METRIC IMAGE PREPARATION
+# MEMORY-EFFICIENT METRICS
 # --------------------------------------------------
 
 def prepare_metric_images(original, compressed):
-    """Resize large images for efficient metric calculation."""
 
     original_copy = original.copy()
     compressed_copy = compressed.copy()
 
     original_copy.thumbnail(
         (MAX_METRIC_DIMENSION, MAX_METRIC_DIMENSION),
-        Image.Resampling.LANCZOS
+        Image.Resampling.BILINEAR
     )
 
     compressed_copy = compressed_copy.resize(
         original_copy.size,
-        Image.Resampling.LANCZOS
+        Image.Resampling.BILINEAR
     )
 
     original_array = np.asarray(
@@ -116,67 +115,72 @@ def prepare_metric_images(original, compressed):
     return original_array, compressed_array
 
 
-# --------------------------------------------------
-# QUALITY METRICS
-# --------------------------------------------------
-
 def calculate_metrics(original, compressed):
-    """Calculate PSNR and SSIM."""
 
     original_array, compressed_array = prepare_metric_images(
         original,
         compressed
     )
 
-    psnr_score = peak_signal_noise_ratio(
-        original_array,
-        compressed_array,
-        data_range=255
-    )
-
-    minimum_dimension = min(
-        original_array.shape[0],
-        original_array.shape[1]
-    )
-
-    if minimum_dimension < 3:
-        ssim_score = 1.0 if np.array_equal(
-            original_array,
-            compressed_array
-        ) else 0.0
-
-    else:
-        win_size = min(7, minimum_dimension)
-
-        if win_size % 2 == 0:
-            win_size -= 1
-
-        ssim_score = structural_similarity(
+    try:
+        psnr_score = peak_signal_noise_ratio(
             original_array,
             compressed_array,
-            channel_axis=2,
-            data_range=255,
-            win_size=win_size
+            data_range=255
         )
 
-    if not np.isfinite(psnr_score):
-        psnr_score = 100.0
+        minimum_dimension = min(
+            original_array.shape[0],
+            original_array.shape[1]
+        )
 
-    if not np.isfinite(ssim_score):
-        ssim_score = 0.0
+        if minimum_dimension < 3:
 
-    return (
-        round(float(psnr_score), 4),
-        round(float(ssim_score), 5)
-    )
+            ssim_score = (
+                1.0
+                if np.array_equal(
+                    original_array,
+                    compressed_array
+                )
+                else 0.0
+            )
+
+        else:
+
+            win_size = min(7, minimum_dimension)
+
+            if win_size % 2 == 0:
+                win_size -= 1
+
+            ssim_score = structural_similarity(
+                original_array,
+                compressed_array,
+                channel_axis=2,
+                data_range=255,
+                win_size=win_size
+            )
+
+        if not np.isfinite(psnr_score):
+            psnr_score = 100.0
+
+        if not np.isfinite(ssim_score):
+            ssim_score = 0.0
+
+        return (
+            round(float(psnr_score), 4),
+            round(float(ssim_score), 5)
+        )
+
+    finally:
+        del original_array
+        del compressed_array
 
 
 # --------------------------------------------------
-# CNN RECOMMENDATION
+# CNN / LIGHTWEIGHT RECOMMENDATION
 # --------------------------------------------------
 
 def get_ai_details(stored_filename):
-    """Get a quality recommendation from the trained CNN."""
 
     try:
         result = predict_quality(stored_filename)
@@ -190,7 +194,6 @@ def get_ai_details(stored_filename):
             min(95, recommended_quality)
         )
 
-        # Map the actual AI service response field names.
         return {
             "predicted_quality": result.get(
                 "predicted_quality"
@@ -206,7 +209,7 @@ def get_ai_details(stored_filename):
             ),
             "ai_note": result.get(
                 "prediction_note",
-                "Experimental CNN recommendation."
+                "Experimental recommendation."
             )
         }
 
@@ -215,13 +218,29 @@ def get_ai_details(stored_filename):
         return {
             "predicted_quality": None,
             "recommended_quality": 82,
-            "ai_model": "PIXELMIND Compression CNN",
+            "ai_model": "PIXELMIND Compression",
             "ai_status": "fallback",
             "ai_note": (
-                "CNN recommendation unavailable. "
-                f"Default quality was used. Reason: {str(error)}"
+                "Recommendation unavailable. "
+                f"Default quality used: {str(error)}"
             )
         }
+
+
+# --------------------------------------------------
+# DECODE CANDIDATE FOR METRICS
+# --------------------------------------------------
+
+def evaluate_candidate(original_image, candidate_data):
+
+    with Image.open(io.BytesIO(candidate_data)) as result_image:
+
+        compressed_image = result_image.convert("RGB")
+
+        return calculate_metrics(
+            original_image,
+            compressed_image
+        )
 
 
 # --------------------------------------------------
@@ -234,11 +253,9 @@ def compress_image(
     output_format="WEBP",
     mode="ai"
 ):
-    """Compress an uploaded image and return JSON-safe results."""
 
     start_time = time.time()
 
-    # Validate inputs.
     safe_filename = Path(stored_filename).name
 
     if safe_filename != stored_filename:
@@ -265,7 +282,10 @@ def compress_image(
             "Uploaded image was not found."
         )
 
-    # Load and normalize original image.
+    # --------------------------------------------------
+    # LOAD ORIGINAL IMAGE
+    # --------------------------------------------------
+
     with Image.open(original_path) as source:
 
         original_image = ImageOps.exif_transpose(
@@ -276,12 +296,14 @@ def compress_image(
 
     original_width, original_height = original_image.size
 
-    # CNN recommendation.
+    # --------------------------------------------------
+    # RECOMMENDATION
+    # --------------------------------------------------
+
     ai_details = get_ai_details(stored_filename)
 
     tested_settings = []
 
-    # Keep binary data separate from JSON response data.
     encoded_data = None
     selected_quality = None
     selected_psnr = None
@@ -301,13 +323,9 @@ def compress_image(
             output_format
         )
 
-        with Image.open(io.BytesIO(encoded_data)) as result_image:
-
-            compressed_image = result_image.convert("RGB").copy()
-
-        selected_psnr, selected_ssim = calculate_metrics(
+        selected_psnr, selected_ssim = evaluate_candidate(
             original_image,
-            compressed_image
+            encoded_data
         )
 
         tested_settings.append({
@@ -333,6 +351,8 @@ def compress_image(
             )
         )
 
+        best_candidate = None
+
         for candidate_quality in candidates:
 
             candidate_data = encode_image(
@@ -341,53 +361,52 @@ def compress_image(
                 output_format
             )
 
-            with Image.open(
-                io.BytesIO(candidate_data)
-            ) as result_image:
-
-                compressed_image = result_image.convert(
-                    "RGB"
-                ).copy()
-
-            candidate_psnr, candidate_ssim = calculate_metrics(
+            candidate_psnr, candidate_ssim = evaluate_candidate(
                 original_image,
-                compressed_image
+                candidate_data
             )
 
-            # Store only JSON-safe metric information.
+            candidate_size = len(candidate_data)
+
             tested_settings.append({
                 "quality": candidate_quality,
                 "psnr": candidate_psnr,
                 "ssim": candidate_ssim,
-                "size": len(candidate_data)
+                "size": candidate_size
             })
 
-        acceptable = [
-            item
-            for item in tested_settings
-            if item["ssim"] >= SSIM_TARGET
-        ]
+            # Retain only the best encoded candidate.
+            if candidate_ssim >= SSIM_TARGET:
 
-        if acceptable:
+                if (
+                    best_candidate is None
+                    or candidate_size < best_candidate["size"]
+                ):
 
-            selected_data = min(
-                acceptable,
-                key=lambda item: item["size"]
-            )
+                    best_candidate = {
+                        "quality": candidate_quality,
+                        "psnr": candidate_psnr,
+                        "ssim": candidate_ssim,
+                        "size": candidate_size
+                    }
 
-        else:
+            del candidate_data
 
-            selected_data = max(
+            # Release temporary objects between iterations.
+            gc.collect()
+
+        if best_candidate is None:
+
+            best_candidate = max(
                 tested_settings,
                 key=lambda item: item["ssim"]
             )
 
-        selected_quality = selected_data["quality"]
-        selected_psnr = selected_data["psnr"]
-        selected_ssim = selected_data["ssim"]
+        selected_quality = best_candidate["quality"]
+        selected_psnr = best_candidate["psnr"]
+        selected_ssim = best_candidate["ssim"]
 
-        # Re-encode the selected quality.
-        # Binary data stays outside tested_settings.
+        # Encode only the final selected result.
         encoded_data = encode_image(
             original_image,
             selected_quality,
@@ -407,7 +426,7 @@ def compress_image(
     with open(compressed_path, "wb") as output_file:
         output_file.write(encoded_data)
 
-    compressed_size = compressed_path.stat().st_size
+    compressed_size = len(encoded_data)
 
     compression_ratio = (
         original_size / compressed_size
@@ -423,11 +442,7 @@ def compress_image(
 
     processing_time = time.time() - start_time
 
-    # --------------------------------------------------
-    # JSON-SAFE RESPONSE
-    # --------------------------------------------------
-
-    return {
+    result = {
         "compressed_filename": compressed_filename,
         "original_size": int(original_size),
         "compressed_size": int(compressed_size),
@@ -466,6 +481,16 @@ def compress_image(
         "metrics_note": (
             "Custom mode uses the exact selected encoder quality."
             if mode == "custom"
-            else "AI mode evaluates quality candidates against the SSIM target."
+            else (
+                "AI mode evaluates quality candidates "
+                "against the SSIM target."
+            )
         )
     }
+
+    # Release the original image and final binary data.
+    del encoded_data
+    del original_image
+    gc.collect()
+
+    return result
