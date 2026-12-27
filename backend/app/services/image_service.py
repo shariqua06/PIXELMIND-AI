@@ -3,12 +3,10 @@ import io
 import uuid
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 from PIL import (
     Image,
     ImageOps,
+    ImageFilter,
     UnidentifiedImageError
 )
 
@@ -18,9 +16,7 @@ from app.core.config import settings
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 UPLOAD_DIR = BASE_DIR / "storage" / "uploads"
-
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
 
 FORMAT_MAP = {
     ".jpg": "JPEG",
@@ -29,42 +25,31 @@ FORMAT_MAP = {
     ".webp": "WEBP"
 }
 
+# Analyze only a small copy of the uploaded image.
+ANALYSIS_SIZE = (512, 512)
+EDGE_THRESHOLD = 40
 
-def analyze_image(image_array):
 
-    gray = cv2.cvtColor(
-        image_array,
-        cv2.COLOR_RGB2GRAY
-    )
+def analyze_image(image):
 
-    edges = cv2.Canny(
-        gray,
-        100,
-        200
-    )
+    # Convert the small analysis image to grayscale.
+    gray = image.convert("L")
 
-    edge_density = float(
-        np.mean(edges > 0)
-    )
+    # Calculate entropy without creating a full-resolution NumPy array.
+    entropy = float(gray.entropy())
 
-    histogram = cv2.calcHist(
-        [gray],
-        [0],
-        None,
-        [256],
-        [0, 256]
-    )
+    # Detect edges on the resized image only.
+    edges = gray.filter(ImageFilter.FIND_EDGES)
 
-    probabilities = histogram / histogram.sum()
+    histogram = edges.histogram()
 
-    probabilities = probabilities[
-        probabilities > 0
-    ]
+    total_pixels = sum(histogram)
 
-    entropy = float(
-        -np.sum(
-            probabilities * np.log2(probabilities)
-        )
+    edge_pixels = sum(histogram[EDGE_THRESHOLD + 1:])
+
+    edge_density = (
+        edge_pixels / total_pixels
+        if total_pixels else 0.0
     )
 
     return {
@@ -73,10 +58,7 @@ def analyze_image(image_array):
     }
 
 
-def process_upload(
-    filename: str,
-    file_bytes: bytes
-):
+def process_upload(filename: str, file_bytes: bytes):
 
     if not filename:
         raise ValueError("Filename is required")
@@ -88,7 +70,6 @@ def process_upload(
         raise ValueError("File exceeds the 10 MB upload limit")
 
     original_filename = Path(filename).name
-
     extension = Path(original_filename).suffix.lower()
 
     if extension not in settings.ALLOWED_EXTENSIONS:
@@ -98,6 +79,7 @@ def process_upload(
 
     try:
 
+        # First pass: validate the image without retaining decoded data.
         with Image.open(io.BytesIO(file_bytes)) as image:
 
             detected_format = image.format
@@ -122,17 +104,22 @@ def process_upload(
 
             image.verify()
 
+        # Second pass: create a small image for analysis.
         with Image.open(io.BytesIO(file_bytes)) as image:
-
-            image.load()
 
             corrected_image = ImageOps.exif_transpose(image)
 
-            rgb_image = corrected_image.convert("RGB")
+            width, height = corrected_image.size
 
-            image_array = np.asarray(rgb_image)
+            # Resize in place, preserving aspect ratio.
+            corrected_image.thumbnail(
+                ANALYSIS_SIZE,
+                Image.Resampling.BILINEAR
+            )
 
-            width, height = rgb_image.size
+            analysis = analyze_image(corrected_image)
+
+            del corrected_image
 
     except ValueError:
         raise
@@ -144,14 +131,10 @@ def process_upload(
     ):
         raise ValueError("Invalid or corrupted image")
 
-    analysis = analyze_image(image_array)
-
-    unique_name = (
-        f"{uuid.uuid4().hex}{extension}"
-    )
+    # Save the original uploaded bytes without resizing or recompressing.
+    unique_name = f"{uuid.uuid4().hex}{extension}"
 
     file_path = UPLOAD_DIR / unique_name
-
     file_path.write_bytes(file_bytes)
 
     return {
